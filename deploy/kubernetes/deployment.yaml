@@ -28,11 +28,19 @@ spec:
             - "-rate=$(APP_RATE)"
             - "-backend=$(APP_BACKEND)"
             - "-redis=$(REDIS_ADDRESS)"
+            - "-redis-password=$(REDIS_PASSWORD)"
             - "-fail-open=$(APP_FAIL_OPEN)"
 
           envFrom:
             - configMapRef:
                 name: rate-limiter-config
+          env:
+            - name : REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: redis-auth
+                  key: redis-password
+
 
           ports:
             - name: http
