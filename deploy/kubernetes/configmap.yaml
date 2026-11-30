@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rate-limiter-config
+  namespace: rate-limiter
+
+data:
+  APP_ADDR: ":8080"
+  APP_ALGORITHM: "token"
+  APP_LIMIT: "5"
+  APP_RATE: "0.1"
+  APP_BACKEND: "redis"
+  REDIS_ADDRESS: "redis:6379"
+  APP_FAIL_OPEN: "false"

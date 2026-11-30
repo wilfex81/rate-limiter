@@ -22,13 +22,17 @@ spec:
           imagePullPolicy: Always
 
           args:
-            - "-addr=:8080"
-            - "-algo=token"
-            - "-limit=5"
-            - "-rate=0.1"
-            - "-backend=redis"
-            - "-redis=redis:6379"
-            - "-fail-open=false"
+            - "-addr=$(APP_ADDR)"
+            - "-algo=$(APP_ALGORITHM)"
+            - "-limit=$(APP_LIMIT)"
+            - "-rate=$(APP_RATE)"
+            - "-backend=$(APP_BACKEND)"
+            - "-redis=$(REDIS_ADDRESS)"
+            - "-fail-open=$(APP_FAIL_OPEN)"
+
+          envFrom:
+            - configMapRef:
+                name: rate-limiter-config
 
           ports:
             - name: http
