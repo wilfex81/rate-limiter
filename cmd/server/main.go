@@ -17,15 +17,16 @@ import (
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
 	"github.com/redis/go-redis/v9"
-	"github.com/wilfex81/rate-limiter/limiter"
 	"github.com/wilfex81/rate-limiter/internal/middleware"
 	"github.com/wilfex81/rate-limiter/internal/redislimiter"
+	"github.com/wilfex81/rate-limiter/limiter"
 )
 
 func main() {
 	addr := flag.String("addr", ":8080", "address to listen on")
 	backend := flag.String("backend", "memory", "where counters live: memory or redis")
 	redisAddr := flag.String("redis", "localhost:6379", "redis address (backend redis)")
+	redisPassword := flag.String("redis-password", "", "redis password (backend redis)")
 	failOpen := flag.Bool("fail-open", true, "let requests trough when redis is unreachable")
 	algo := flag.String("algo", "token", "fixed, sliding window or token")
 	limit := flag.Int("limit", 10, "requests per window (fixed, sliding) or burst size (token)")
@@ -34,7 +35,7 @@ func main() {
 	trusted := flag.String("trusted-proxies", "", "comma separated CIDRs of proxies whose X-Real-IP header is trusted")
 	flag.Parse()
 
-	allower, closeFn, err := buildAllower(*backend, *algo, *limit, *window, *rate, *redisAddr, *failOpen)
+	allower, closeFn, err := buildAllower(*backend, *algo, *limit, *window, *rate, *redisAddr, *redisPassword, *failOpen)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -82,7 +83,7 @@ func main() {
 
 // creates the counter backend and returns a function to close it
 func buildAllower(backend, algo string, limit int, window time.Duration, rate float64,
-	redisAddr string, failOpen bool) (middleware.Allower, func(), error) {
+	redisAddr string, redisPassword string, failOpen bool) (middleware.Allower, func(), error) {
 	switch backend {
 	case "memory":
 		newLimiter, idleTTL, err := factory(algo, limit, window, rate)
@@ -96,7 +97,10 @@ func buildAllower(backend, algo string, limit int, window time.Duration, rate fl
 		if algo != "token" {
 			return nil, nil, errors.New("the redis backend only supports -algo token")
 		}
-		rdb := redis.NewClient(&redis.Options{Addr: redisAddr})
+		rdb := redis.NewClient(&redis.Options{
+			Addr:     redisAddr,
+			Password: redisPassword,
+		})
 		rl, err := redislimiter.New(rdb, limit, rate, failOpen)
 		if err != nil {
 			rdb.Close()
