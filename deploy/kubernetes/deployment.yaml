@@ -26,6 +26,9 @@ spec:
             - "-algo=token"
             - "-limit=5"
             - "-rate=0.1"
+            - "-backend=redis"
+            - "-redis=redis:6379"
+            - "-fail-open=false"
 
           ports:
             - name: http
