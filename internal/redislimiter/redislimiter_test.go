@@ -19,7 +19,10 @@ func TestSharedAcrossInstances(t *testing.T) {
 	if addr == "" {
 		t.Skip("set REDIS_ADDR to run, for example localhost:6379")
 	}
-	rdb := redis.NewClient(&redis.Options{Addr: addr})
+	rdb := redis.NewClient(&redis.Options{
+		Addr:     addr,
+		Password: os.Getenv("REDIS_PASSWORD"),
+	})
 	t.Cleanup(func() { rdb.Close() })
 
 	// two limiters, as if they belonged to two server instances
@@ -56,7 +59,10 @@ func TestRetryAfterWhenBlocked(t *testing.T) {
 	if addr == "" {
 		t.Skip("set REDIS_ADDR to run, for example localhost:6379")
 	}
-	rdb := redis.NewClient(&redis.Options{Addr: addr})
+	rdb := redis.NewClient(&redis.Options{
+		Addr:     addr,
+		Password: os.Getenv("REDIS_PASSWORD"),
+	})
 	t.Cleanup(func() { rdb.Close() })
 
 	l, _ := New(rdb, 1, 1, false) // 1 token, refills 1 per second
