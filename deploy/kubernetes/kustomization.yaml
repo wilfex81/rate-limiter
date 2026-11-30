@@ -6,6 +6,7 @@ namespace: rate-limiter
 resources:
   - namespace.yaml
   - configmap.yaml
+  - redis-pvc.yaml
   - deployment.yaml
   - service.yaml
   - redis.yaml
