@@ -12,3 +12,4 @@ resources:
   - redis.yaml
   - redis-service.yaml
   - redis-headless-service.yaml
+  - hpa.yaml
