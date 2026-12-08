@@ -2,6 +2,16 @@
 
 An HTTP rate limiter in Go. It counts requests per client and answers `429 Too Many Requests` with a `Retry-After` header when a client goes over its limit. Three algorithms behind one interface. Counters live in memory (standard library only) or in Redis, so several instances can share one limit.
 
+## Go package
+
+Install the reusable limiter package:
+
+```bash
+go get github.com/wilfex81/rate-limiter@v0.3.0
+```
+
+See the [limiter package documentation](https://pkg.go.dev/github.com/wilfex81/rate-limiter@v0.3.0/limiter#section-documentation).
+
 ## The problem
 
 A server has limited capacity, and any client can send requests as fast as it likes. One buggy script or one bad actor can starve everyone else. A rate limiter sits in front of the handlers and enforces a rule such as "each client gets at most N requests per time period".
