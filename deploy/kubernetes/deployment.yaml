@@ -16,6 +16,7 @@ spec:
         app: rate-limiter
 
     spec:
+      terminationGracePeriodSeconds: 30
       containers:
         - name: rate-limiter
           image: ghcr.io/wilfex81/rate-limiter:latest

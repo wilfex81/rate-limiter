@@ -23,6 +23,12 @@ import (
 )
 
 func main() {
+	if err := run(); err != nil {
+		log.Printf("server error: %v", err)
+		os.Exit(1)
+	}
+}
+func run() error {
 	addr := flag.String("addr", ":8080", "address to listen on")
 	backend := flag.String("backend", "memory", "where counters live: memory or redis")
 	redisAddr := flag.String("redis", "localhost:6379", "redis address (backend redis)")
@@ -37,23 +43,25 @@ func main() {
 
 	allower, closeFn, err := buildAllower(*backend, *algo, *limit, *window, *rate, *redisAddr, *redisPassword, *failOpen)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
+	defer closeFn()
+
 	keyFn, err := KeyFunc(*trusted)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	host, _ := os.Hostname()
 
 	r := chi.NewRouter()
 	r.Use(chimw.Recoverer)
 
-	// never rate limit health checks.
+	// Never rate limit health checks.
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok\n"))
 	})
 
-	// rate limit is now in effect
+	// Rate limit is now in effect
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.RateLimit(allower, keyFn))
 		r.Get("/ping", func(w http.ResponseWriter, r *http.Request) {
@@ -61,23 +69,58 @@ func main() {
 		})
 	})
 
-	srv := &http.Server{Addr: *addr, Handler: r, ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{
+		Addr:              *addr,
+		Handler:           r,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	signalCtx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+	)
+	defer stop()
+
+	serverErr := make(chan error, 1)
 
 	go func() {
-		sig := make(chan os.Signal, 1)
-		signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-		<-sig
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		srv.Shutdown(ctx)
+		log.Printf("listening on %s (backend=%s algo=%s)", *addr, *backend, *algo)
+		serverErr <- srv.ListenAndServe()
 	}()
 
-	log.Printf("listening on %s (backend=%s algo=%s)", *addr, *backend, *algo)
-	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		log.Fatal(err)
+	select {
+	case err := <-serverErr:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("HTTP server failed: %w", err)
+		}
+		return nil
+	case <-signalCtx.Done():
+		log.Println("shutdown signal received")
 	}
-	closeFn()
+
+	shutdownCtx, cancel := context.WithTimeout(
+		context.Background(),
+		5*time.Second,
+	)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Printf("graceful shutdown failed: %v; forcing close", err)
+
+		if closeErr := srv.Close(); closeErr != nil {
+			return errors.Join(err, closeErr)
+		}
+
+		return fmt.Errorf("graceful shutdown timed out: %w", err)
+	}
+
+	if err := <-serverErr; !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("HTTP server shutdown: %w", err)
+	}
+
 	log.Println("shutdown complete")
+	return nil
 
 }
 
