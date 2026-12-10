@@ -41,7 +41,16 @@ func run() error {
 	trusted := flag.String("trusted-proxies", "", "comma separated CIDRs of proxies whose X-Real-IP header is trusted")
 	flag.Parse()
 
-	allower, closeFn, err := buildAllower(*backend, *algo, *limit, *window, *rate, *redisAddr, *redisPassword, *failOpen)
+	allower, closeFn, readyCheck, err := buildAllower(
+		*backend,
+		*algo,
+		*limit,
+		*window,
+		*rate,
+		*redisAddr,
+		*redisPassword,
+		*failOpen,
+	)
 	if err != nil {
 		return err
 	}
@@ -59,6 +68,23 @@ func run() error {
 	// Never rate limit health checks.
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok\n"))
+	})
+
+	r.Get("/readyz", func(w http.ResponseWriter, r *http.Request) {
+		// Fail-open mode allows the application to server requests
+		// even when redis is unavailable
+		if *backend == "redis" && !*failOpen {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+
+			if err := readyCheck(ctx); err != nil {
+				http.Error(w, "backend unavailable", http.StatusServiceUnavailable)
+				return
+			}
+		}
+
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("ready\n"))
 	})
 
 	// Rate limit is now in effect
@@ -126,19 +152,21 @@ func run() error {
 
 // creates the counter backend and returns a function to close it
 func buildAllower(backend, algo string, limit int, window time.Duration, rate float64,
-	redisAddr string, redisPassword string, failOpen bool) (middleware.Allower, func(), error) {
+	redisAddr string, redisPassword string, failOpen bool) (middleware.Allower, func(), func(context.Context) error, error) {
 	switch backend {
 	case "memory":
 		newLimiter, idleTTL, err := factory(algo, limit, window, rate)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		store := limiter.NewStore(newLimiter, idleTTL, time.Minute)
-		return store, store.Close, nil
+		return store, store.Close, func(ctx context.Context) error {
+			return nil
+		}, nil
 
 	case "redis":
 		if algo != "token" {
-			return nil, nil, errors.New("the redis backend only supports -algo token")
+			return nil, nil, nil, errors.New("the redis backend only supports -algo token")
 		}
 		rdb := redis.NewClient(&redis.Options{
 			Addr:     redisAddr,
@@ -147,16 +175,18 @@ func buildAllower(backend, algo string, limit int, window time.Duration, rate fl
 		rl, err := redislimiter.New(rdb, limit, rate, failOpen)
 		if err != nil {
 			rdb.Close()
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		if err := rdb.Ping(ctx).Err(); err != nil {
 			log.Printf("warning: cannot reach redis at %s: %v", redisAddr, err)
 		}
-		return rl, func() { rdb.Close() }, nil
+		return rl, func() { rdb.Close() }, func(ctx context.Context) error {
+			return rdb.Ping(ctx).Err()
+		}, nil
 	}
-	return nil, nil, fmt.Errorf("unknown backend %q", backend)
+	return nil, nil, nil, fmt.Errorf("unknown backend %q", backend)
 
 }
 
